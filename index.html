@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XOXO Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #111827; color: #f9fafb; font-family: system-ui, sans-serif; padding: 16px;
+  }
+  main { width: min(100%, 360px); text-align: center; }
+  h1 { font-size: 2.2rem; letter-spacing: 4px; margin-bottom: 16px; }
+  button {
+    font: inherit; color: inherit; cursor: pointer; border: 0;
+    background: #1f2937; border-radius: 10px;
+  }
+  button:focus-visible { outline: 3px solid #fbbf24; }
+  .row { display: flex; gap: 8px; justify-content: center; margin-bottom: 12px; }
+  .row button { flex: 1; padding: 10px; }
+  .row button.active { background: #4f46e5; }
+  .score { display: flex; gap: 8px; margin-bottom: 12px; }
+  .score div { flex: 1; background: #1f2937; border-radius: 10px; padding: 8px; }
+  .score b { display: block; font-size: 1.5rem; }
+  #status { min-height: 28px; font-size: 1.2rem; margin-bottom: 12px; }
+  #board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+  .cell { aspect-ratio: 1; font-size: 3.5rem; font-weight: 700; }
+  .cell:hover:empty { background: #374151; }
+  .x { color: #38bdf8; }
+  .o { color: #fb7185; }
+  .cell.win { background: #166534; }
+</style>
+</head>
+<body>
+<main>
+  <h1>XOXO</h1>
+
+  <div class="row">
+    <button id="pvp" class="active">2 Players</button>
+    <button id="cpu">Vs Computer</button>
+  </div>
+
+  <div class="score">
+    <div class="x">X<b id="sx">0</b></div>
+    <div>Draw<b id="sd">0</b></div>
+    <div class="o">O<b id="so">0</b></div>
+  </div>
+
+  <p id="status" aria-live="polite"></p>
+  <div id="board"></div>
+
+  <div class="row">
+    <button id="restart">New Round</button>
+    <button id="reset">Reset Score</button>
+  </div>
+</main>
+
+<script>
+  const WINS = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+  const $ = id => document.getElementById(id);
+
+  let board, turn, over, timer;
+  let vsCpu = false;
+  let score = { X: 0, O: 0, D: 0 };
+
+  const cells = Array.from({ length: 9 }, (_, i) => {
+    const b = document.createElement("button");
+    b.onclick = () => {
+      if (vsCpu && turn === "O") return;   // wait for computer
+      play(i);
+    };
+    $("board").appendChild(b);
+    return b;
+  });
+
+  function newRound() {
+    clearTimeout(timer);
+    board = Array(9).fill("");
+    turn = "X";
+    over = false;
+    cells.forEach((c, i) => {
+      c.textContent = "";
+      c.className = "cell";
+      c.setAttribute("aria-label", "Square " + (i + 1));
+    });
+    showTurn();
+  }
+
+  function showTurn() {
+    $("status").textContent =
+      vsCpu ? (turn === "X" ? "Your turn (X)" : "Computer thinking...")
+            : "Player " + turn + "'s turn";
+  }
+
+  function winningLine(p) {
+    return WINS.find(line => line.every(i => board[i] === p));
+  }
+
+  function play(i) {
+    if (over || board[i]) return;
+
+    board[i] = turn;
+    cells[i].textContent = turn;
+    cells[i].classList.add(turn.toLowerCase());
+    cells[i].setAttribute("aria-label", "Square " + (i + 1) + ": " + turn);
+
+    const line = winningLine(turn);
+    if (line) {
+      line.forEach(n => cells[n].classList.add("win"));
+      const msg = vsCpu ? (turn === "X" ? "You win! 🎉" : "Computer wins!")
+                        : "Player " + turn + " wins! 🎉";
+      return endRound(turn, msg);
+    }
+    if (board.every(Boolean)) return endRound("D", "It's a draw!");
+
+    turn = turn === "X" ? "O" : "X";
+    showTurn();
+    if (vsCpu && turn === "O") timer = setTimeout(cpuMove, 400);
+  }
+
+  function endRound(result, message) {
+    over = true;
+    score[result]++;
+    updateScore();
+    $("status").textContent = message;
+  }
+
+  function updateScore() {
+    $("sx").textContent = score.X;
+    $("so").textContent = score.O;
+    $("sd").textContent = score.D;
+  }
+
+  // Computer: win, else block, else centre, corner, side.
+  // Sometimes plays randomly so it can be beaten.
+  function cpuMove() {
+    const free = board.map((v, i) => v ? null : i).filter(i => i !== null);
+    const random = list => list[Math.floor(Math.random() * list.length)];
+
+    const finish = p => free.find(i => {
+      board[i] = p;
+      const won = winningLine(p);
+      board[i] = "";
+      return won;
+    });
+
+    let move = finish("O") ?? finish("X");
+    if (move === undefined) {
+      const corners = [0,2,6,8].filter(i => free.includes(i));
+      if (Math.random() < 0.25) move = random(free);
+      else if (free.includes(4)) move = 4;
+      else move = random(corners.length ? corners : free);
+    }
+    play(move);
+  }
+
+  function resetScore() {
+    score = { X: 0, O: 0, D: 0 };
+    updateScore();
+    newRound();
+  }
+
+  function setMode(cpu) {
+    vsCpu = cpu;
+    $("cpu").classList.toggle("active", cpu);
+    $("pvp").classList.toggle("active", !cpu);
+    resetScore();
+  }
+
+  $("pvp").onclick = () => setMode(false);
+  $("cpu").onclick = () => setMode(true);
+  $("restart").onclick = newRound;
+  $("reset").onclick = resetScore;
+
+  newRound();
+</script>
+</body>
+</html>
